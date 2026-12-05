@@ -1,0 +1,744 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>Flowers for k</title>
+<style>
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #000;
+  overscroll-behavior: none;
+}
+body {
+  position: fixed;
+  inset: 0;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+
+<script>
+(()=>{
+"use strict";
+
+const canvas=document.querySelector("#screen");
+const ctx=canvas.getContext("2d",{alpha:false});
+const SIZE=900;
+const TAU=Math.PI*2;
+
+const colors={
+ pink:["#fffaff","#fff0f7","#ffdce9","#ffbfd9","#fa9fc5","#ed7eaf","#d75d98"],
+ white:["#ffffff","#fffdf1","#fff3d4","#fce7b0","#f5d48a","#e9bd69"],
+ purple:["#fff5ff","#efdafa","#dcb8ef","#c495df","#a976ca","#8756a9"],
+ peach:["#fff5e9","#ffe2c9","#ffc49e","#ffa77f","#ee856b","#d96b65"],
+ red:["#fff1f2","#ffd1d8","#f8a5b3","#ec788f","#ce567b"],
+ yellow:["#fff9db","#fff0a5","#ffdf70","#f3c64f","#d9a83b"],
+ blue:["#f2fcff","#d8f4ff","#a9e3f3","#77c6df","#4d9fbd"],
+ green:["#c0dcae","#a5ca91","#8fb77d","#709d69","#557d58"]
+};
+
+let seed=93721;
+
+function rnd(){
+ seed=(seed*16807)%2147483647;
+ return(seed-1)/2147483646;
+}
+
+function clamp(v){
+ return Math.max(0,Math.min(1,v));
+}
+
+function ease(v){
+ v=clamp(v);
+ return v*v*(3-2*v);
+}
+
+function smooth(v){
+ v=clamp(v);
+ return v*v*v*(v*(v*6-15)+10);
+}
+
+function mix(a,b,t){
+ return a+(b-a)*t;
+}
+
+const cache=new Map();
+
+function sprite(char,color,size){
+ const s=Math.max(8,Math.round(size/2)*2);
+ const key=char+"|"+color+"|"+s;
+
+ if(cache.has(key))return cache.get(key);
+
+ const c=document.createElement("canvas");
+ c.width=c.height=48;
+
+ const g=c.getContext("2d");
+ g.fillStyle=color;
+ g.font=`${s}px Georgia,serif`;
+ g.textAlign="center";
+ g.textBaseline="middle";
+ g.fillText(char,24,24);
+
+ cache.set(key,c);
+ return c;
+}
+
+function draw(img,x,y,size,alpha){
+ if(alpha<.012)return;
+
+ ctx.globalAlpha=alpha;
+ ctx.drawImage(img,x-size/2,y-size/2,size,size);
+}
+
+const flowers=[
+ {type:"peony",x:450,y:280,s:1.00,a:0,delay:0},
+ {type:"daisy",x:285,y:355,s:.72,a:-.13,delay:.8},
+ {type:"chrys",x:620,y:355,s:.75,a:.12,delay:1.4},
+ {type:"rose",x:355,y:165,s:.64,a:-.12,delay:2.1},
+ {type:"daisy",x:555,y:165,s:.60,a:.12,delay:2.8},
+ {type:"rose",x:175,y:250,s:.53,a:-.18,delay:3.3},
+ {type:"peony",x:730,y:255,s:.54,a:.17,delay:3.8},
+ {type:"chrys",x:245,y:470,s:.53,a:-.15,delay:4.3},
+ {type:"rose",x:665,y:465,s:.56,a:.13,delay:4.8},
+ {type:"daisy",x:430,y:105,s:.43,a:.05,delay:5.2},
+ {type:"peony",x:470,y:465,s:.49,a:.08,delay:5.7}
+];
+
+const palettes={
+ peony:colors.pink,
+ daisy:colors.white,
+ chrys:colors.purple,
+ rose:colors.peach
+};
+
+flowers.forEach(f=>{
+ f.colors=palettes[f.type];
+});
+
+const petals=[];
+const centers=[];
+const leaves=[];
+const dust=[];
+const textParticles=[];
+
+function createInscription(){
+ const glyphs={
+  f:[
+   "  ███",
+   "  █  ",
+   "████ ",
+   "  █  ",
+   "  █  ",
+   "  █  ",
+   "  █  "
+  ],
+  o:[
+   "     ",
+   " ███ ",
+   "█   █",
+   "█   █",
+   "█   █",
+   "█   █",
+   " ███ "
+  ],
+  r:[
+   "     ",
+   "████ ",
+   "█   █",
+   "█    ",
+   "█    ",
+   "█    ",
+   "█    "
+  ],
+  k:[
+   "█   █",
+   "█  █ ",
+   "█ █  ",
+   "██   ",
+   "█ █  ",
+   "█  █ ",
+   "█   █"
+  ]
+ };
+
+ const word=["f","o","r","k"];
+
+ // Увеличенный размер клеток делает буквы крупнее
+ const cell=16;
+ const normalGap=7;
+ const letterGap=14;
+ const totalWidth=4*5*cell+3*normalGap+letterGap;
+
+ const startX=(SIZE-totalWidth)/2;
+ const startY=780;
+
+ let x=startX;
+
+ word.forEach((letter,index)=>{
+  const glyph=glyphs[letter];
+
+  glyph.forEach((line,row)=>{
+   for(let col=0;col<line.length;col++){
+    if(line[col]!=="█")continue;
+
+    const targetX=x+col*cell;
+    const targetY=startY+row*cell;
+
+    const palette=[
+     ...colors.pink,
+     ...colors.white,
+     ...colors.purple,
+     ...colors.peach
+    ];
+
+    const color=palette[Math.floor(rnd()*palette.length)];
+    const symbols=["✿","❀","❋","✦","✿","❀"];
+    const char=symbols[Math.floor(rnd()*symbols.length)];
+
+    const size=17+rnd()*3;
+
+    // Несколько символов на одну клетку для более плотных букв
+    for(let thick=0;thick<2;thick++){
+     const offset=thick*5.2;
+
+     textParticles.push({
+      x:rnd()*SIZE,
+      y:rnd()*SIZE,
+      targetX:targetX+offset,
+      targetY,
+      color,
+      char,
+      size,
+      delay:7+rnd()*2.5,
+      phase:rnd()*TAU,
+      sprite:sprite(char,color,size)
+     });
+    }
+   }
+  });
+
+  x+=5*cell+normalGap;
+  if(index===2)x+=letterGap;
+ });
+}
+
+function drawInscription(time){
+ for(const p of textParticles){
+  const progress=smooth((time-p.delay)/2.3);
+  if(progress<=0)continue;
+
+  const flight=1-progress;
+
+  let x=mix(p.x,p.targetX,progress);
+  let y=mix(p.y,p.targetY,progress);
+
+  x+=Math.sin(time*2+p.phase)*22*flight;
+  y+=Math.cos(time*1.7+p.phase)*18*flight;
+
+  const shimmer=.82+Math.sin(time*2.5+p.phase)*.18;
+
+  draw(
+   p.sprite,
+   x,y,
+   p.size,
+   progress*shimmer
+  );
+ }
+}
+
+function addPetal(f,angle,length,width,layer,rows,cols){
+ for(let row=0;row<rows;row++){
+  const t=.06+.9*row/(rows-1);
+  const radius=length*t;
+  const spread=Math.pow(Math.sin(Math.PI*t),.78)*width;
+
+  for(let col=0;col<cols;col++){
+   const side=(col/(cols-1)-.5)*2;
+
+   const lx=radius;
+   const ly=spread*side;
+
+   const x=lx*Math.cos(angle)-ly*Math.sin(angle);
+   const y=lx*Math.sin(angle)+ly*Math.cos(angle);
+
+   const shade=Math.min(
+    f.colors.length-1,
+    Math.floor(
+     layer*.58+
+     Math.abs(side)*1.25+
+     (1-t)*.65+
+     rnd()*.8
+    )
+   );
+
+   const color=f.colors[shade];
+   const chars=["✿","❀","❃","❋","✧","＊","✦"];
+   const char=chars[Math.floor(rnd()*chars.length)];
+   const size=10+rnd()*6;
+
+   const startX=(rnd()<.5?-1:1)*(450+rnd()*350);
+   const startY=y+(rnd()-.5)*350;
+
+   petals.push({
+    flower:f,
+    x,y,angle,layer,t,side,
+    delay:f.delay+.8+layer*.35+t*.7+rnd()*.7,
+    openDelay:layer*.22+t*.4+rnd()*.5,
+    phase:rnd()*TAU,
+    startX,startY,
+    size,color,char,
+    bend:4+rnd()*12,
+    wobble:1+rnd()*4,
+    sprite:sprite(char,color,size)
+   });
+  }
+ }
+}
+
+function buildFlower(f){
+ const type=f.type;
+
+ if(type==="daisy"){
+  for(let layer=0;layer<2;layer++){
+   const count=layer===0?22:19;
+
+   for(let p=0;p<count;p++){
+    addPetal(
+     f,
+     TAU*p/count+layer*.08,
+     layer===0?116:92,
+     layer===0?18:15,
+     layer,5,3
+    );
+   }
+  }
+ }else if(type==="chrys"){
+  for(let layer=0;layer<3;layer++){
+   const count=[24,20,16][layer];
+
+   for(let p=0;p<count;p++){
+    addPetal(
+     f,
+     TAU*p/count+layer*.12,
+     [120,92,65][layer],
+     [19,16,13][layer],
+     layer,5,3
+    );
+   }
+  }
+ }else if(type==="rose"){
+  for(let layer=0;layer<4;layer++){
+   const count=13+layer*2;
+
+   for(let p=0;p<count;p++){
+    addPetal(
+     f,
+     TAU*p/count+layer*.27,
+     [98,78,59,39][layer],
+     [37,33,26,19][layer],
+     layer,5,3
+    );
+   }
+  }
+ }else{
+  for(let layer=0;layer<4;layer++){
+   const count=[17,15,12,9][layer];
+
+   for(let p=0;p<count;p++){
+    addPetal(
+     f,
+     TAU*p/count+layer*.17,
+     [132,107,79,51][layer],
+     [47,41,33,24][layer],
+     layer,6,3
+    );
+   }
+  }
+ }
+
+ const n=type==="daisy"?65:60;
+
+ for(let i=0;i<n;i++){
+  const a=rnd()*TAU;
+  const r=Math.sqrt(rnd())*(type==="daisy"?25:31);
+
+  const x=Math.cos(a)*r;
+  const y=Math.sin(a)*r*.82;
+
+  const palette=(type==="daisy"||type==="chrys")
+   ?colors.yellow
+   :f.colors;
+
+  const color=palette[Math.floor(rnd()*palette.length)];
+
+  const char=type==="daisy"
+   ?["·","*","✦","❋","+"][Math.floor(rnd()*5)]
+   :["✿","❋","✦","＊","·","❀"][Math.floor(rnd()*6)];
+
+  const size=10+rnd()*8;
+
+  centers.push({
+   flower:f,x,y,color,char,size,
+   delay:f.delay+5+rnd()*1.5,
+   phase:rnd()*TAU,
+   sprite:sprite(char,color,size)
+  });
+ }
+}
+
+flowers.forEach(buildFlower);
+
+function addSmallBloom(x,y,scale,delay,colorSet){
+ for(let p=0;p<9;p++){
+  const a=TAU*p/9;
+
+  for(let j=0;j<3;j++){
+   const r=(14+j*8)*scale;
+   const color=colorSet[(p+j)%colorSet.length];
+   const char=j===2?"✧":"❀";
+   const size=(12+j*2)*scale;
+
+   leaves.push({
+    x:x+Math.cos(a)*r,
+    y:y+Math.sin(a)*r,
+    delay,
+    phase:rnd()*TAU,
+    size,color,char,
+    sprite:sprite(char,color,size),
+    bloom:true
+   });
+  }
+ }
+}
+
+addSmallBloom(340,225,.55,4,colors.pink);
+addSmallBloom(570,245,.5,5,colors.purple);
+addSmallBloom(380,430,.48,5.5,colors.peach);
+addSmallBloom(540,430,.46,6,colors.white);
+
+function addLeaf(x,y,angle,length,delay){
+ for(let i=0;i<17;i++){
+  const t=i/16;
+  const side=Math.sin(t*Math.PI)*length*.25;
+
+  const px=x+
+   Math.cos(angle)*length*t-
+   Math.sin(angle)*side;
+
+  const py=y+
+   Math.sin(angle)*length*t+
+   Math.cos(angle)*side;
+
+  const color=colors.green[
+   Math.floor(rnd()*colors.green.length)
+  ];
+
+  const char=["❧","❋","╱","╲","✧","·"][
+   Math.floor(rnd()*6)
+  ];
+
+  const size=12+rnd()*5;
+
+  leaves.push({
+   x:px,y:py,
+   delay:delay+t*.5,
+   phase:rnd()*TAU,
+   size,color,char,
+   sprite:sprite(char,color,size)
+  });
+ }
+}
+
+for(let i=0;i<27;i++){
+ const x=225+rnd()*450;
+ const y=490+rnd()*195;
+
+ addLeaf(
+  x,y,
+  (rnd()-.5)*2.5,
+  45+rnd()*85,
+  2+rnd()*3
+ );
+}
+
+for(let i=0;i<170;i++){
+ const f=flowers[Math.floor(rnd()*flowers.length)];
+ const a=rnd()*TAU;
+ const r=125+rnd()*90;
+
+ const x=Math.cos(a)*r;
+ const y=Math.sin(a)*r*.8;
+
+ const color=f.colors[
+  Math.floor(rnd()*f.colors.length)
+ ];
+
+ const char=["·","✧","⋆","＊","*"][
+  Math.floor(rnd()*5)
+ ];
+
+ const size=8+rnd()*7;
+
+ dust.push({
+  flower:f,x,y,color,size,char,
+  delay:f.delay+2+rnd()*5,
+  phase:rnd()*TAU,
+  sprite:sprite(char,color,size)
+ });
+}
+
+createInscription();
+
+let W,H,S,OX,OY,DPR;
+
+function resize(){
+ W=window.innerWidth;
+ H=window.innerHeight;
+
+ // На телефонах используем более чёткий DPR,
+ // но ограничиваем его для экономии ресурсов.
+ const mobile= W<700;
+ DPR=Math.min(
+  window.devicePixelRatio||1,
+  mobile?1.5:1.15
+ );
+
+ canvas.width=Math.round(W*DPR);
+ canvas.height=Math.round(H*DPR);
+
+ canvas.style.width=W+"px";
+ canvas.style.height=H+"px";
+
+ ctx.setTransform(DPR,0,0,DPR,0,0);
+
+ // Сохраняем пропорции сцены на любом экране
+ S=Math.min(W/SIZE,H/SIZE);
+
+ OX=(W-SIZE*S)/2;
+ OY=(H-SIZE*S)/2;
+}
+
+window.addEventListener("resize",resize);
+window.addEventListener("orientationchange",()=>{
+ setTimeout(resize,150);
+});
+
+if(window.visualViewport){
+ window.visualViewport.addEventListener("resize",resize);
+}
+
+resize();
+
+function transform(f,x,y,time){
+ const wave=Math.sin(time*.7+f.delay*2);
+ const a=f.a+
+  Math.sin(time*.33+f.delay)*.022+
+  wave*.009;
+
+ const dx=x*f.s;
+ const dy=y*f.s;
+
+ return{
+  x:f.x+dx*Math.cos(a)-dy*Math.sin(a),
+  y:f.y+dx*Math.sin(a)+dy*Math.cos(a)
+ };
+}
+
+function drawFlowers(time){
+ for(const p of petals){
+  const f=p.flower;
+  const t=time-f.delay;
+
+  if(t<0)continue;
+
+  const arrival=smooth((time-p.delay)/1.8);
+  const opening=ease((t-5-p.openDelay)/2.1);
+  const flight=Math.sin(arrival*Math.PI);
+
+  let x=mix(p.startX,p.x,arrival);
+  let y=mix(p.startY,p.y,arrival);
+
+  x+=Math.sin(p.phase+time*1.7)*75*flight;
+  y+=Math.cos(p.phase*1.4+time*1.3)*48*flight;
+
+  const spread=.65+.35*opening;
+  const bend=p.bend*Math.sin(opening*Math.PI/2)*p.t;
+
+  x=x*spread+Math.cos(p.angle)*bend;
+  y=y*spread+Math.sin(p.angle)*bend;
+
+  const life=ease((t-8)/1.5);
+
+  x+=Math.sin(time*1.8+p.phase)*p.wobble*life;
+  y+=Math.cos(time*1.5+p.phase*1.7)*p.wobble*life;
+
+  const pos=transform(f,x,y,time);
+
+  draw(p.sprite,pos.x,pos.y,p.size*f.s,arrival);
+ }
+
+ for(const p of centers){
+  const f=p.flower;
+  const t=time-p.delay;
+
+  if(t<0)continue;
+
+  const arrival=smooth((time-p.delay)/1.5);
+  const pulse=1+Math.sin(time*3+p.phase)*.09;
+  const pos=transform(f,p.x,p.y,time);
+
+  draw(p.sprite,pos.x,pos.y,p.size*f.s*pulse,arrival);
+ }
+
+ for(const p of leaves){
+  const progress=ease((time-p.delay)/1.2);
+
+  if(progress<=0)continue;
+
+  const sway=Math.sin(time*1.3+p.phase)*3;
+  const alpha=progress*(p.bloom?0.9:1);
+
+  draw(
+   p.sprite,
+   p.x+sway,
+   p.y+Math.cos(time+p.phase)*2,
+   p.size,
+   alpha
+  );
+ }
+
+ for(const p of dust){
+  const t=time-p.delay;
+
+  if(t<0)continue;
+
+  const arrival=ease(t/1.2);
+  const twinkle=.2+.8*(
+   .5+.5*Math.sin(time*3+p.phase)
+  );
+
+  const pos=transform(
+   p.flower,
+   p.x+Math.sin(time+p.phase)*7,
+   p.y,
+   time
+  );
+
+  draw(
+   p.sprite,
+   pos.x,pos.y,
+   p.size*p.flower.s,
+   arrival*twinkle*.7
+  );
+ }
+}
+
+function drawStems(time){
+ for(let index=0;index<flowers.length;index++){
+  const f=flowers[index];
+
+  const progress=ease((time-f.delay-1)/2.3);
+  if(progress<=0)continue;
+
+  const startX=f.x;
+  const startY=f.y+70*f.s;
+
+  const endX=450+(index-5)*4;
+  const endY=780;
+
+  for(let i=0;i<43;i++){
+   const u=i/42;
+   if(u>progress)continue;
+
+   const x=mix(endX,startX,u)+
+    Math.sin(u*Math.PI)*(index-5)*13;
+
+   const y=mix(endY,startY,u);
+   const sway=Math.sin(time*.8+u*5+index)*1.7;
+
+   const char=i%3===0?"╱":i%3===1?"╲":"⌁";
+   const color=colors.green[
+    (i+index)%colors.green.length
+   ];
+
+   draw(sprite(char,color,14),x+sway,y,14,progress);
+  }
+ }
+}
+
+function drawRibbon(time){
+ const progress=ease((time-7)/2);
+ if(progress<.01)return;
+
+ for(let i=0;i<34;i++){
+  const u=i/33;
+  const x=450+(u-.5)*80;
+  const y=700+Math.sin(u*Math.PI)*7;
+
+  draw(
+   sprite(i%2?"═":"─","#ed91b9",18),
+   x,y,18,progress
+  );
+ }
+
+ draw(sprite("❀","#ffe0ee",28),450,696,28,progress);
+}
+
+const FRAME=1000/30;
+let previous=0;
+
+function render(now){
+ requestAnimationFrame(render);
+
+ if(document.hidden)return;
+ if(now-previous<FRAME)return;
+
+ previous=now;
+ const time=now/1000;
+
+ ctx.globalAlpha=1;
+ ctx.fillStyle="#000";
+ ctx.fillRect(0,0,W,H);
+
+ ctx.save();
+ ctx.translate(OX,OY);
+ ctx.scale(S,S);
+
+ drawStems(time);
+ drawFlowers(time);
+ drawRibbon(time);
+ drawInscription(time);
+
+ ctx.restore();
+ ctx.globalAlpha=1;
+}
+
+document.addEventListener("visibilitychange",()=>{
+ previous=0;
+});
+
+requestAnimationFrame(render);
+
+})();
+</script>
+</body>
+</html>
